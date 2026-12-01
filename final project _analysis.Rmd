@@ -1,0 +1,174 @@
+
+
+```{r, message=F,warning=F}
+library(faraway)
+library(readstata13)
+library(mosaic)
+library(tab)
+library(psy)
+library(stats)
+library(Hmisc)
+library(table1)
+library(survey)
+```
+
+
+```{r}
+yrbs=read.dta13("yrbs2023.dta")
+```
+
+
+```{r}
+yrbs$evp.use = yrbs$QN35==1
+tally(Q35 ~ evp.use, data=yrbs)
+
+yrbs$unstable.housing = yrbs$QN86==1
+tally(Q86 ~ unstable.housing, data=yrbs)
+```
+Grade level
+```{r}
+yrbs$grade=as.numeric(yrbs$Q3)+8
+tally(Q3~grade, data=yrbs)
+is.na(yrbs$grade)=yrbs$grade==13
+tally(Q3~grade, data=yrbs)
+```
+
+Age
+```{r}
+yrbs$age = as.numeric(yrbs$Q1)+11
+label(yrbs$age)="Age in years"
+tally(Q1~age, data=yrbs)
+```
+
+Race / Ethnicity
+```{r}
+label(yrbs$raceeth)="Race/ethnicity"
+tally(~raceeth, data=yrbs)
+```
+Sexual Identity
+```{r}
+yrbs$glb=factor((yrbs$Q64=="Gay or lesbian" | yrbs$Q64=="Bisexual" | yrbs$Q64=="Some other way"), levels=c(T, F), 
+                labels=c("Gay/lesbian/bisexual", "Not LGB"))
+#is.na(yrbs$glb)=yrbs$Q64=="Don't know what this means"
+tally(Q64 ~ glb, data=yrbs)
+```
+```{r}
+yrbs$glbq=factor((yrbs$glb=="Gay/lesbian/bisexual" | yrbs$Q64=="Not sure"), levels=c(T, F), 
+                labels=c("Gay/lesbian/bisexual/questioning", "Not LGBQ"))
+is.na(yrbs$glbq)=yrbs$Q64=="Don't know what this means"
+tally(Q64 ~ glbq , data=yrbs)
+```
+```{r}
+tally(~psu, data=yrbs)
+tally(~stratum, data=yrbs)
+```
+
+```{r}
+yrbsdes <- svydesign(id=~psu, weight=~weight, strata=~stratum, data=yrbs, nest=T)
+```
+
+```{r}
+model1 <- svyglm(evp.use ~ unstable.housing, yrbsdes, family="quasibinomial")
+```
+
+```{r}
+cbind(exp(coef(model1)), exp(confint(model1)))
+```
+
+```{r}
+model2 <- svyglm(evp.use ~ unstable.housing + age + grade + raceeth + glbq, yrbsdes, family="quasibinomial")
+summary(model2)
+```
+
+```{r}
+cbind(exp(coef(model2)), exp(confint(model2)))
+```
+```{r}
+model3 <- svyglm(evp.use ~ unstable.housing*glbq + age + grade + raceeth, yrbsdes, family="quasibinomial")
+summary(model3)
+```
+
+```{r}
+cbind(exp(coef(model3)), exp(confint(model3)))
+```
+sensitivity analyses
+```{r}
+cor(yrbs$age, yrbs$grade, use="complete.obs")
+```
+
+
+```{r}
+model2.age <- svyglm(evp.use ~ unstable.housing + age + raceeth + glbq, design=yrbsdes, family="quasibinomial")
+summary(model2.age)
+
+cbind(exp(coef(model2.age)))
+```
+
+
+```{r}
+yrbs$evp.numeric=as.numeric(yrbs$QN35==1)
+```
+
+
+```{r}
+yrbsdes=svydesign(id=~psu, weight=~weight, strata=~stratum, data=yrbs, nest=T)
+```
+
+
+```{r}
+model.poisson=svyglm(evp.numeric ~ unstable.housing + age + grade + raceeth + glbq, design=yrbsdes, family="quasipoisson")
+summary(model.poisson)
+
+cbind(exp(coef(model.poisson)), exp(confint(model.poisson)))
+```
+
+table 1 info
+
+```{r}
+yrbs.table1=yrbs[!is.na(yrbs$unstable.housing),]
+yrbs.table1$unstable.housing=factor(yrbs.table1$unstable.housing, levels=c(FALSE,TRUE), labels=c("Stable Housing","Unstable Housing"))
+table1(~ evp.use + age + grade + raceeth + glbq | unstable.housing, data=yrbs.table1)
+```
+```{r}
+yrbs.table1=yrbs[!is.na(yrbs$unstable.housing),]
+
+yrbs.table1$unstable.housing=factor(yrbs.table1$unstable.housing, levels=c(FALSE,TRUE), labels=c("Stable Housing","Unstable Housing"))
+
+pvalue=function(x, name, ...){
+  p=c("evp.use"="<0.001",
+      "age"="0.092",
+      "grade"="0.239",
+      "raceeth"="0.021",
+      "glbq"="0.006")
+  c("", p[name])
+}
+
+table1(~ evp.use + age + grade + raceeth + glbq | unstable.housing, data=yrbs.table1, extra.col=list("P-value"=pvalue))
+```
+
+```{r}
+svychisq(~evp.use + unstable.housing, desig=yrbsdes)
+svyttest(age ~ unstable.housing, design=yrbsdes)
+svyttest(grade ~ unstable.housing, design=yrbsdes)
+svychisq(~raceeth + unstable.housing, design=yrbsdes)
+svychisq(~glbq + unstable.housing, design=yrbsdes)
+```
+
+Table 2 info
+
+```{r}
+cbind(exp(coef(model1)), exp(confint(model1)))
+cbind(exp(coef(model2)), exp(confint(model2)))
+cbind(exp(coef(model3)), exp(confint(model3)))
+cbind(exp(coef(model.poisson)), exp(confint(model.poisson)))
+```
+
+```{r}
+table2=cbind("Model 1 OR"=exp(coef(model1) ["unstable.housingTRUE"]), "Model 2 aOR"=exp(coef(model2)["unstable.housingTRUE"]), "Model 3 LGBQ aOR"=exp(coef(model3) ["unstable.housingTRUE"]), "Model 3 Interaction OR"=exp(coef(model3) ["unstable.housingTRUE:glbqNot LGBQ"]), "Poisson aPR"=exp(coef(model.poisson)["unstable.housingTRUE"])
+             )
+round(table2,2)
+```
+
+
+
+
